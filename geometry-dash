@@ -1,34 +1,5 @@
-"""
-Geometry Dash - simple clone in Python (pygame)
-
-Controls:
-  - SPACE / W / UP: jump
-  - R: restart after death
-  - ESC / Q: quit
-
-Requirements:
-  - Python 3.8+
-  - pygame (install with: pip install pygame)
-
-How to run:
-  1) Save this file as geometry_dash.py
-  2) Install pygame if you don't have it: pip install pygame
-  3) Run: python geometry_dash.py
-
-Notes / features:
-  - Player is a square that automatically runs to the right; you jump to avoid spikes.
-  - Infinite side-scrolling world with procedurally generated obstacles.
-  - Speed and difficulty ramp up over time.
-  - Score, high score (saved to highscore.txt), simple pause, restart.
-  - No external assets used (shapes and basic fonts only).
-
-This file is intentionally standalone and should run as-is.
-"""
-
 import sys
 import random
-import math
-import os
 import pygame
 from pygame.locals import *
 
@@ -40,15 +11,14 @@ PLAYER_SIZE = 40
 GRAVITY = 1.2
 JUMP_VEL = -25
 SCROLL_SPEED_START = 6
-OBSTACLE_GAP_MIN = 250
-OBSTACLE_GAP_MAX = 500
+OBSTACLE_GAP_MIN = 200
+OBSTACLE_GAP_MAX = 400
 OBSTACLE_WIDTH_MIN = 30
 OBSTACLE_WIDTH_MAX = 60
 OBSTACLE_HEIGHT_MIN = 30
-OBSTACLE_HEIGHT_MAX = 140
-SPEED_INCREASE_EVERY = 5  # score points
+OBSTACLE_HEIGHT_MAX = 120
+SPEED_INCREASE_EVERY = 5
 SPEED_INCREASE_AMOUNT = 0.8
-
 HS_FILE = "highscore.txt"
 
 # --- Initialize ---
@@ -60,22 +30,19 @@ font = pygame.font.SysFont(None, 28)
 large_font = pygame.font.SysFont(None, 48)
 
 # --- Utility ---
-
 def load_highscore():
     try:
         with open(HS_FILE, "r") as f:
             return int(f.read().strip() or 0)
-    except Exception:
+    except:
         return 0
-
 
 def save_highscore(score):
     try:
         with open(HS_FILE, "w") as f:
             f.write(str(score))
-    except Exception:
+    except:
         pass
-
 
 # --- Classes ---
 class Player:
@@ -87,6 +54,7 @@ class Player:
         self.on_ground = False
         self.rect = pygame.Rect(self.x, self.y, size, size)
         self.color = (30, 200, 150)
+        self.angle = 0
 
     def jump(self):
         if self.on_ground:
@@ -96,30 +64,32 @@ class Player:
     def update(self):
         self.vel_y += GRAVITY
         self.y += self.vel_y
-
-        # ground collision
+        if not self.on_ground:
+            self.angle = (self.angle + 12) % 360
+        else:
+            self.angle = 0
         if self.y + self.size >= HEIGHT - GROUND_HEIGHT:
             self.y = HEIGHT - GROUND_HEIGHT - self.size
             self.vel_y = 0
             self.on_ground = True
-
         self.rect.topleft = (int(self.x), int(self.y))
 
     def draw(self, surf):
-        # draw shadow
-        shadow = pygame.Rect(self.rect)
-        shadow.y += 6
-        pygame.draw.rect(surf, (0, 0, 0, 30), shadow)
-        pygame.draw.rect(surf, self.color, self.rect)
-
+        square = pygame.Surface((self.size, self.size), pygame.SRCALPHA)
+        pygame.draw.rect(square, self.color, (0, 0, self.size, self.size))
+        rotated = pygame.transform.rotate(square, self.angle)
+        rot_rect = rotated.get_rect(center=self.rect.center)
+        surf.blit(rotated, rot_rect)
 
 class Obstacle:
-    def __init__(self, x, width, height):
+    def __init__(self, x, width, height, kind=0):
         self.x = x
         self.width = width
         self.height = height
+        self.kind = kind  # 0 = spike, 1 = block stack
         self.color = (220, 50, 50)
-        self.rect = pygame.Rect(x, HEIGHT - GROUND_HEIGHT - height, width, height)
+        self.y = HEIGHT - GROUND_HEIGHT - height
+        self.rect = pygame.Rect(x, self.y, width, height)
 
     def update(self, dx):
         self.x -= dx
@@ -127,36 +97,31 @@ class Obstacle:
 
     def draw(self, surf):
         pygame.draw.rect(surf, self.color, self.rect)
-        # draw spike-like top for a Geometry-Dash feel
-        spike_h = min(12, self.height // 6)
-        for i in range(0, self.width, 12):
-            points = [
-                (self.rect.x + i, self.rect.y),
-                (self.rect.x + i + 6, self.rect.y - spike_h),
-                (self.rect.x + i + 12, self.rect.y)
-            ]
-            pygame.draw.polygon(surf, (180, 30, 30), points)
-
+        if self.kind == 0:
+            spike_h = min(12, self.height // 6)
+            for i in range(0, self.width, 12):
+                points = [(self.rect.x + i, self.rect.y),
+                          (self.rect.x + i + 6, self.rect.y - spike_h),
+                          (self.rect.x + i + 12, self.rect.y)]
+                pygame.draw.polygon(surf, (180, 30, 30), points)
 
 # --- Game functions ---
-
 def make_obstacle_pair(last_x, speed):
-    # Place next obstacle some gap after last_x
     gap = random.randint(OBSTACLE_GAP_MIN, OBSTACLE_GAP_MAX)
     x = last_x + gap
     width = random.randint(OBSTACLE_WIDTH_MIN, OBSTACLE_WIDTH_MAX)
-    height = random.randint(OBSTACLE_HEIGHT_MIN, OBSTACLE_HEIGHT_MAX)
-    return Obstacle(x, width, height)
-
+    kind = random.choice([0, 1])
+    if kind == 1:
+        height = random.choice([40, 60, 80])  # jumpable block stack heights
+    else:
+        height = random.randint(OBSTACLE_HEIGHT_MIN, OBSTACLE_HEIGHT_MAX)
+    return Obstacle(x, width, height, kind)
 
 def draw_ground(surf):
-    # ground rectangle
     ground_rect = pygame.Rect(0, HEIGHT - GROUND_HEIGHT, WIDTH, GROUND_HEIGHT)
     pygame.draw.rect(surf, (40, 40, 40), ground_rect)
-    # small pattern
     for i in range(0, WIDTH, 40):
         pygame.draw.rect(surf, (50, 50, 50), (i, HEIGHT - GROUND_HEIGHT + 10, 20, 6))
-
 
 def draw_ui(surf, score, highscore, speed):
     score_surf = font.render(f"Score: {score}", True, (255, 255, 255))
@@ -166,7 +131,7 @@ def draw_ui(surf, score, highscore, speed):
     surf.blit(hs_surf, (16, 40))
     surf.blit(speed_surf, (WIDTH - 140, 16))
 
-
+# --- Game loop ---
 def game_loop():
     player = Player(100, HEIGHT - GROUND_HEIGHT - PLAYER_SIZE, PLAYER_SIZE)
     obstacles = []
@@ -175,7 +140,6 @@ def game_loop():
     highscore = load_highscore()
     speed = SCROLL_SPEED_START
 
-    # initial obstacle
     last_x = WIDTH + 300
     for _ in range(3):
         obs = make_obstacle_pair(last_x, speed)
@@ -186,13 +150,10 @@ def game_loop():
     alive = True
     paused = False
     show_intro = True
-
-    # for scoring when obstacles pass player
     passed_obstacles = set()
 
     while running:
         dt = clock.tick(FPS) / 1000.0
-
         for event in pygame.event.get():
             if event.type == QUIT:
                 running = False
@@ -205,8 +166,7 @@ def game_loop():
                     if alive and not paused:
                         player.jump()
                     elif not alive:
-                        # if dead, pressing jump restarts
-                        return True  # signal restart
+                        return True
                     elif paused:
                         paused = False
                 if event.key == K_r and not alive:
@@ -215,21 +175,17 @@ def game_loop():
                     paused = not paused
 
         keys = pygame.key.get_pressed()
-        # simple input mapping for touch/hold: allow hold to do short hop
         if keys[K_SPACE] and alive and not paused:
-            # small extra if you press while on_ground
             if player.on_ground:
                 player.jump()
 
         if show_intro:
-            # Draw intro screen
             screen.fill((10, 10, 30))
             title = large_font.render("Geometry Dash - Mini", True, (255, 255, 255))
             instruct = font.render("Press SPACE or UP to jump. Press any key to start.", True, (220, 220, 220))
-            screen.blit(title, (WIDTH // 2 - title.get_width() // 2, HEIGHT // 3))
-            screen.blit(instruct, (WIDTH // 2 - instruct.get_width() // 2, HEIGHT // 3 + 60))
+            screen.blit(title, (WIDTH//2 - title.get_width()//2, HEIGHT//3))
+            screen.blit(instruct, (WIDTH//2 - instruct.get_width()//2, HEIGHT//3 + 60))
             pygame.display.flip()
-            # wait for keydown
             wait = True
             while wait:
                 for event in pygame.event.get():
@@ -242,70 +198,46 @@ def game_loop():
             continue
 
         if not paused and alive:
-            # update game
             player.update()
-
-            # move obstacles
             for obs in list(obstacles):
                 obs.update(speed)
-                # score when obstacle passes player's x
                 if obs.x + obs.width < player.x and obs not in passed_obstacles:
                     score += 1
                     passed_obstacles.add(obs)
-                    # increase speed on milestones
                     if score % SPEED_INCREASE_EVERY == 0:
                         speed += SPEED_INCREASE_AMOUNT
-
-                # recycle obstacles that have moved off-screen
                 if obs.x + obs.width < -50:
                     obstacles.remove(obs)
-
-            # spawn new obstacles if needed
             if not obstacles or obstacles[-1].x < WIDTH + 200:
                 new_obs = make_obstacle_pair(last_x, speed)
                 obstacles.append(new_obs)
                 last_x = new_obs.x
-
-            # collision detection
-            player_rect = player.rect
             for obs in obstacles:
-                if player_rect.colliderect(obs.rect):
+                if player.rect.colliderect(obs.rect):
                     alive = False
                     if score > highscore:
                         highscore = score
                         save_highscore(highscore)
                     break
 
-        # draw
-        # simple background
         screen.fill((20, 20, 50))
-
-        # remove heavy gradient + parallax for performance
-
         if not alive:
             screen.fill((30, 10, 10))
-
-        # (removed parallax for performance)
-
         for obs in obstacles:
             obs.draw(screen)
-
         draw_ground(screen)
         player.draw(screen)
         draw_ui(screen, score, highscore, speed)
-
         if paused:
             p_surf = large_font.render("PAUSED", True, (255, 255, 255))
-            screen.blit(p_surf, (WIDTH // 2 - p_surf.get_width() // 2, HEIGHT // 2 - 30))
-
+            screen.blit(p_surf, (WIDTH//2 - p_surf.get_width()//2, HEIGHT//2 - 30))
         if not alive:
             over = large_font.render("GAME OVER", True, (255, 220, 220))
             restart = font.render("Press R to restart or ESC to quit", True, (200, 200, 200))
-            screen.blit(over, (WIDTH // 2 - over.get_width() // 2, HEIGHT // 2 - 40))
-            screen.blit(restart, (WIDTH // 2 - restart.get_width() // 2, HEIGHT // 2 + 10))
+            screen.blit(over, (WIDTH//2 - over.get_width()//2, HEIGHT//2 - 40))
+            screen.blit(restart, (WIDTH//2 - restart.get_width()//2, HEIGHT//2 + 10))
 
         pygame.display.flip()
-
     return False
 
 
@@ -315,12 +247,8 @@ def main():
             restart = game_loop()
             if not restart:
                 break
-    except Exception as e:
-        pygame.quit()
-        raise
     finally:
         pygame.quit()
-
 
 if __name__ == '__main__':
     main()
