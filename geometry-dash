@@ -240,7 +240,6 @@ def game_loop():
         pygame.display.flip()
     return False
 
-
 def main():
     try:
         while True:
